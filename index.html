@@ -334,7 +334,7 @@ async function fbEnter(u,auto){
     if(!auto&&S.role&&pr.role!==S.role){await FB.auth.signOut();S.authErr='This account is registered as '+ROLE[pr.role].t+'. Please choose that option on the first page.';S.authBusy=false;render();return}
     S.role=pr.role;S.profile=pr;S.userName=pr.role==='doctor'?(/^dr\.?\s/i.test(pr.name)?pr.name:'Dr. '+pr.name):pr.name;
     S.uid=u.uid;S.cloud=true;S.demo=false;S.authErr='';S.authBusy=false;S.screen='app';S.ctab='consult';S.dtab='appts';
-    stopSync();S.animals=[];S.vets=[];S.shops=[];S.appts=[];S.alarms=[];S.orders=[];S.openAppt=null;S.openPatient=null;S.booking=null;S.callOpen=null;S.adding=false;S.syncErr='';S.pend=1;
+    stopSync();S.animals=[];S.vets=[];S.shops=[];S.appts=[];S.alarms=[];S.orders=[];S.openAppt=null;S.openPatient=null;S.booking=null;S.callOpen=null;S.sendAppt=null;S.selShops=[];S.adding=false;S.syncErr='';S.pend=1;
     await ensureDir(u.uid,pr);startSync(u.uid,pr.role);
     if(!auto)toast('Logged in as '+S.userName);render();
   }catch(e){S.authErr=(e&&e.code==='permission-denied')?'Could not read your profile (permission). Please contact the Lifeline VET team.':authMsg(e);S.authBusy=false;try{await FB.auth.signOut()}catch(x){}render()}}
@@ -442,6 +442,21 @@ function clientView(){
   return tabs+body;
 }
 let UL=null,ULS='';
+const replyOf=(o,k)=>o.reply&&o.reply.items&&o.reply.items[k];
+const replyTotal=o=>(o.reply&&o.reply.items||[]).reduce((t,r,k)=>t+(r.avail==='yes'?(+r.price||0)*((o.items[k]||{}).qty||1):0),0);
+const replyLines=o=>o.reply?`<ul class="rx">${o.items.map((i,k)=>{const r=replyOf(o,k);return `<li>${esc(i.med)} x ${i.qty}<br>${r?(r.avail==='yes'?`<span class="chip ok">Available</span> <span class="small">Rs ${+r.price||0} each</span>`:'<span class="chip warn">Not available</span>'):''}</li>`}).join('')}</ul><div><b>Total: Rs ${Math.round(replyTotal(o)*100)/100}</b></div>`:'';
+function rxShopBlock(p){
+  if(!S.cloud||p.status!=='done'||!p.visit||!(p.visit.rx||[]).length)return '';
+  const sent=S.orders.filter(o=>String(o.apptId)===String(p.id)),stLab={new:'Waiting for the shop',quoted:'Shop replied',ready:'Ready for pickup',delivered:'Delivered',unavailable:'Not available here'};
+  const qs=sent.filter(o=>o.reply&&(o.status==='quoted'||o.status==='ready')),low=qs.length>1?qs.reduce((m,o)=>replyTotal(o)<replyTotal(m)?o:m,qs[0]):null;
+  const sentHtml=sent.map(o=>{const sh=S.shops.find(x=>x.uid===o.shopUid);return `<div class="row between" style="margin-top:6px"><span>Prescription sent to ${esc(sh?sh.name:'the shop')}${sh&&sh.phone?`<br><span class="muted small">${esc(sh.phone)}</span>`:''}</span><span class="chip ${o.status==='new'||o.status==='unavailable'?'warn':o.status==='delivered'?'ok':'info'}">${stLab[o.status]||o.status}</span></div>${low&&low.id===o.id?'<div><span class="chip ok">Lowest price</span></div>':''}${o.reply?`<div style="margin-top:6px">${replyLines(o)}${o.reply.note?`<div class="muted small">${esc(o.reply.note)}</div>`:''}</div>`:''}`}).join('');
+  const open=S.sendAppt==p.id;
+  let list='';
+  if(open){
+    const sorted=[...S.shops].sort((x,y)=>{const dx=distKm(x),dy=distKm(y);return (dx==null)-(dy==null)||(dx||0)-(dy||0)||String(x.name).localeCompare(String(y.name))});
+    list=`<div class="stack" style="margin-top:8px"><div class="row between"><div class="muted small" style="flex:1;min-width:180px">${ULS==='wait'?'Finding your location...':ULS==='denied'?'Location not allowed. Shops are shown without distance.':UL?'Sorted by distance from you. Straight-line distance, the road may be longer.':'Allow your location once to see the shop nearest to you. It is used only on your phone and is not saved.'}</div><button class="btn sm ghost" data-act="findNear" ${ULS==='wait'?'disabled':''}>${UL?'Update my location':'Find nearest shop'}</button></div>
+    ${sorted.length?`<div class="muted small">Select one or more shops and send your prescription to all of them at once. Then compare their replies.</div>`:''}${sorted.length?sorted.map((sh,i)=>{const d=distKm(sh),done=sent.some(o=>o.shopUid===sh.uid);return `<div class="panel">${i===0&&d!=null?'<div><span class="chip ok" style="margin-bottom:6px">Nearest shop to you</span></div>':''}<b>${esc(sh.name)}</b>${sh.address?`<div class="muted small">${esc(sh.address)}</div>`:''}<div class="meta" style="display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:4px">${d!=null?`<span>${Math.round(d*10)/10} km away</span>`:''}${sh.phone?`<span>${esc(sh.phone)}</span>`:''}</div><div class="row" style="margin-top:8px">${done?'<span class="chip ok">Sent</span>':`<label class="row" style="gap:6px;align-items:center"><input type="checkbox" data-change="selShop" data-id="${p.id}" data-shop="${sh.id}" ${(S.selShops||[]).includes(sh.id)?'checked':''}> Select</label>`}${sh.phone?`<a class="btn ghost sm" href="tel:${esc(String(sh.phone).replace(/\s/g,''))}">Call</a>`:''}</div></div>`}).join('')+`<div><button class="btn" data-act="sendSel" data-id="${p.id}" ${(S.selShops||[]).length?'':'disabled'}>Send to selected shops (${(S.selShops||[]).length})</button></div>`:'<div class="empty">No medicine shops have joined yet.</div>'}</div>`}
+  return `<div style="margin:4px 0 10px;padding-left:10px;border-left:3px solid var(--accent)">${sentHtml}<div style="margin-top:6px"><button class="btn sm ${sent.length?'ghost':''}" data-act="pickShop" data-id="${p.id}">${open?'Close':sent.length?'Send to another shop':'Where to buy medicines'}</button></div>${list}</div>`}
 function waLink(ph,a){let d=String(ph).replace(/\D/g,'');if(d.length===10)d='91'+d;else if(d.length===11&&d[0]==='0')d='91'+d.slice(1);return 'https://wa.me/'+d+'?text='+encodeURIComponent('Hello Doctor, I found you on Lifeline VET. My animal: '+(a?a.name+' ('+a.species+')':'')+'.')}
 function distKm(v){
   if(UL&&v.lat!=null&&v.lng!=null){const R=6371,r=x=>x*Math.PI/180,dl=r(v.lat-UL.lat),dn=r(v.lng-UL.lng),h=Math.sin(dl/2)**2+Math.cos(r(UL.lat))*Math.cos(r(v.lat))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
@@ -483,7 +498,7 @@ function profile(a,mode){
    <dl class="facts"><div><dt>Breed</dt><dd>${esc(a.breed||'-')}</dd></div><div><dt>Age</dt><dd>${esc(a.age||'-')}</dd></div><div><dt>Weight</dt><dd>${esc(a.weight||'-')}</dd></div><div><dt>Allergies</dt><dd>${esc(a.allergy||'None known')}</dd></div></dl></section>
    <section class="panel"><h3>Vaccinations and deworming</h3>${a.vacc.length?`<div class="tw"><table><thead><tr><th>Vaccine</th><th>Last given</th><th>Next due</th><th>Status</th><th></th></tr></thead><tbody>${a.vacc.map((v,i)=>{const s=stat(v);
      return `<tr><td>${esc(v.n)}</td><td>${fd(v.last)}</td><td>${fd(v.next)}</td><td><span class="chip ${s[0]}">${s[1]}</span></td><td>${s[0]!=='ok'?`<button class="btn sm" data-act="given" data-a="${a.id}" data-i="${i}">Mark given</button>`:''}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="muted">No standard schedule for this species. Your doctor can add one.</p>'}</section>
-   ${mode==='client'?`<section class="panel"><div class="row between"><h3>Appointments</h3><button class="btn sm" data-act="findFor" data-id="${a.id}">Find a doctor</button></div>${appts.length?appts.map(p=>`<div class="row between" style="margin-top:8px"><span>${esc(p.slot)} with ${esc((vet(p.vetId)||{name:p.vetName||'the doctor'}).name)}<br><span class="muted small">${esc(p.reason)}</span></span><span class="chip ${p.status==='done'?'ok':'info'}">${p.status==='done'?'Seen':'Booked'}</span></div>`).join(''):'<p class="muted">No appointments yet.</p>'}</section>`:''}
+   ${mode==='client'?`<section class="panel"><div class="row between"><h3>Appointments</h3><button class="btn sm" data-act="findFor" data-id="${a.id}">Find a doctor</button></div>${appts.length?appts.map(p=>`<div class="row between" style="margin-top:8px"><span>${esc(p.slot)} with ${esc((vet(p.vetId)||{name:p.vetName||'the doctor'}).name)}<br><span class="muted small">${esc(p.reason)}</span></span><span class="chip ${p.status==='done'?'ok':'info'}">${p.status==='done'?'Seen':'Booked'}</span></div>${rxShopBlock(p)}`).join(''):'<p class="muted">No appointments yet.</p>'}</section>`:''}
    <section class="panel"><h3>Visit history and prescriptions</h3>${a.visits.length?[...a.visits].reverse().map(v=>`<div class="visit"><b>${esc(v.diag)}</b> <span class="muted small">${fd(v.date)} · ${esc(v.vet)}</span><div>${esc(v.note)}</div>${v.rx.length?`<ul class="rx">${v.rx.map(r=>`<li>${esc(r.med)}: ${esc(r.dose)} (qty ${r.qty})</li>`).join('')}</ul>`:''}</div>`).join(''):'<p class="muted">No visits recorded yet.</p>'}</section>`;
 }
 function alertsView(){
@@ -548,7 +563,7 @@ function consult(p,a){
    <datalist id="meds-dl">${allMeds().map(m=>`<option value="${esc(m)}">`).join('')}</datalist>
    <div id="rx-list" class="stack" style="gap:8px">${rxRow()}</div>
    <div><button type="button" class="btn ghost sm" data-act="rxAdd">+ Add medicine</button></div>
-   <label style="max-width:320px">Send prescription to<select id="c-shop">${S.shops.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')}${S.cloud?'<option value="0">No shop (keep in the record only)</option>':''}</select></label>
+   ${S.cloud?'<p class="muted small" style="margin:0">The animal owner will choose a medicine shop near them and send this prescription.</p>':''}<label style="max-width:320px;${S.cloud?'display:none':''}">Send prescription to<select id="c-shop">${S.shops.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')}${S.cloud?'<option value="0">No shop (keep in the record only)</option>':''}</select></label>
    <div class="row"><button class="btn" type="submit">Save visit and send</button></div></form>`;
 }
 function patientsView(){
@@ -570,15 +585,16 @@ function profileView(){
 }
 
 /* ---------- Shop site ---------- */
+function replyForm(o,sh){return `<form class="stack" style="gap:8px;margin-top:6px" data-form="reply" data-order="${o.id}"><div class="muted small">Tell the owner what you have and the price.</div>${o.items.map((i,k)=>{const has=(i.med in sh.stock)&&(sh.stock[i.med]||0)>=i.qty;return `<div class="panel" style="padding:10px"><b>${esc(i.med)} x ${i.qty}</b><div class="muted small">${esc(i.dose)}</div><div class="row" style="margin-top:6px"><select data-ra="${k}" aria-label="Availability"><option value="yes" ${has?'selected':''}>Available</option><option value="no" ${has?'':'selected'}>Not available</option></select><input data-rp="${k}" type="number" min="0" step="0.5" style="width:120px" placeholder="Price per unit (Rs)" aria-label="Price per unit (Rs)"></div></div>`}).join('')}<label>Note to the owner (optional)<input id="rp-note-${o.id}" maxlength="120" placeholder="e.g. Open till 7 pm"></label><div><button class="btn" type="submit">Send reply</button></div></form>`}
 function shopView(){
   const sh=S.shops.find(s=>s.id==S.shopId), os=S.orders.filter(o=>o.shopId==sh.id);
-  const stepLabel={new:'Mark ready',ready:'Mark delivered'};
-  const oc=o=>{const a=animal(o.animalId)||{name:o.animalName||'Animal',species:o.species||''};return `<div class="order"><div class="row between"><b>${esc(a.name)} <span class="muted">(${esc(a.species)})</span></b><span class="chip ${o.status==='new'?'warn':o.status==='ready'?'info':'ok'}">${{new:'New',ready:'Ready for pickup',delivered:'Delivered'}[o.status]}</span></div>
-   <div class="muted small">From ${esc(o.vet)} · ${fd(o.date)}</div><ul class="rx">${o.items.map(i=>`<li>${esc(i.med)} x ${i.qty}<br><span class="muted small">${esc(i.dose)}</span></li>`).join('')}</ul>
+  const stepLabel={new:S.cloud?'':'Mark ready',quoted:'Mark ready',ready:'Mark delivered'};
+  const oc=o=>{const a=animal(o.animalId)||{name:o.animalName||'Animal',species:o.species||''};return `<div class="order"><div class="row between"><b>${esc(a.name)} <span class="muted">(${esc(a.species)})</span></b><span class="chip ${o.status==='new'||o.status==='unavailable'?'warn':o.status==='delivered'?'ok':'info'}">${{new:'New',quoted:'Replied, waiting for pickup',ready:'Ready for pickup',delivered:'Delivered',unavailable:'Not available here'}[o.status]}</span></div>
+   <div class="muted small">From ${esc(o.vet)} · ${fd(o.date)}</div>${S.cloud&&o.status==='new'&&!sh._local?replyForm(o,sh):`<ul class="rx">${o.items.map(i=>`<li>${esc(i.med)} x ${i.qty}<br><span class="muted small">${esc(i.dose)}</span></li>`).join('')}</ul>${replyLines(o)}`}
    ${stepLabel[o.status]?`<div style="margin-top:10px"><button class="btn sm" data-act="advance" data-id="${o.id}">${stepLabel[o.status]}</button></div>`:''}</div>`};
   return `<div class="stack"><p class="muted small" style="margin:0">Basic shop site for now. Client and doctor sites come first.</p>
-   ${S.cloud?`<div class="panel"><b>${esc(sh.name)}</b>${sh._local?'<p class="muted small" style="margin:6px 0 0">Your shop goes live after the Lifeline VET team verifies your licence. Doctors can then send you prescriptions.</p>':''}</div>`:`<div class="panel"><label style="max-width:320px">Shop<select id="shopSel" data-change="shop">${S.shops.map(x=>`<option value="${x.id}" ${x.id==sh.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label></div>`}
-   <div class="cols"><section class="stack"><h2>Prescription orders</h2>${os.length?[...os].reverse().map(oc).join(''):'<div class="empty">No orders yet. Prescriptions sent by doctors appear here.</div>'}</section>
+   ${S.cloud?`<div class="panel"><b>${esc(sh.name)}</b>${!sh._local?`<div class="stack" style="margin-top:10px;max-width:420px"><label>Phone number shown to clients<input id="sh-phone" type="tel" value="${esc(sh.phone||'')}" placeholder="e.g. +91 90000 00000"></label><label>Shop address<input id="sh-addr" value="${esc(sh.address||'')}" placeholder="Village or town, landmark"></label><div class="muted small">${sh.lat!=null?'Shop location is saved. Clients can see how far you are.':'Shop location is not set. Clients cannot see your distance yet.'}</div><div class="row"><button class="btn" data-act="saveShop">Save details</button><button class="btn ghost" data-act="setShopLoc">${sh.lat!=null?'Update shop location':'Set shop location'}</button></div><div class="muted small">Stand at your shop and tap the location button. Your shop location will be visible to clients.</div></div>`:''}${sh._local?'<p class="muted small" style="margin:6px 0 0">Your shop goes live after the Lifeline VET team verifies your licence. Doctors can then send you prescriptions.</p>':''}</div>`:`<div class="panel"><label style="max-width:320px">Shop<select id="shopSel" data-change="shop">${S.shops.map(x=>`<option value="${x.id}" ${x.id==sh.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label></div>`}
+   <div class="cols"><section class="stack"><h2>Prescription orders</h2>${os.length?[...os].reverse().map(oc).join(''):'<div class="empty">No orders yet. Prescriptions sent by animal owners appear here.</div>'}</section>
    <section class="stack"><h2>Stock</h2>${sh._local?'':`<form class="panel form" data-form="addMed"><label>Medicine name<input id="sm-name" required maxlength="60" placeholder="e.g. Pantoprazole inj"></label><label style="max-width:140px">Quantity<input id="sm-qty" type="number" min="0" value="10" required></label><div class="full"><button class="btn" type="submit">Add medicine</button></div></form>`}<div class="panel tw"><table><thead><tr><th>Medicine</th><th>In stock</th><th></th></tr></thead><tbody>${medList(sh).map(m=>{const n=sh.stock[m]||0,en=encodeURIComponent(m);return `<tr><td>${esc(m)}</td><td class="${n<5?'low':''}">${sh._local?n:`<input type="number" min="0" style="width:84px" value="${n}" data-change="stock" data-m="${en}" aria-label="Stock of ${esc(m)}">`}${n<5?' · low':''}</td><td>${sh._local?'':`<button class="btn ghost sm" data-act="delMed" data-m="${en}" aria-label="Remove ${esc(m)}">Remove</button>`}</td></tr>`}).join('')}</tbody></table></div></section></section></div></div>`;
 }
 
@@ -697,7 +713,7 @@ const BN_PAT=[
  [/^(.+) (Up to date|Overdue by \d+ d|Due in \d+ d|Due today)$/,(n,s)=>n+' '+bnSt(s)],
  [/^PDF downloaded: (.+)\. If nothing downloads, open this page in Chrome\.$/,f=>'পিডিএফ ডাউনলোড হয়েছে: '+f+'। কিছু ডাউনলোড না হলে পেজটি ক্রোমে খুলুন।'],
  [/^(.+) marked given\. Next due (.+)$/,(v,d)=>v+' দেওয়া হয়েছে চিহ্নিত। পরের তারিখ '+d],[/^Booked (.+) with (.+)$/,(s,v)=>bnC(v)+'-এর সঙ্গে '+bnTok(s)+' বুক হয়েছে'],
- [/^(.+) added with the standard (.+) schedule$/,(n,s)=>n+' যোগ হয়েছে, '+(BN_SPL[s]||s)+'-এর নির্ধারিত সূচি সহ'],[/^Stock added to (.+)$/,m=>m+'-এর স্টক বাড়ানো হয়েছে'],[/^Not enough stock: (.+)$/,m=>'পর্যাপ্ত স্টক নেই: '+m]
+ [/^(.+) added with the standard (.+) schedule$/,(n,s)=>n+' যোগ হয়েছে, '+(BN_SPL[s]||s)+'-এর নির্ধারিত সূচি সহ'],[/^Prescription sent to (\d+) shop\(s\)$/,n=>n+'টি দোকানে প্রেসক্রিপশন পাঠানো হয়েছে'],[/^Send to selected shops \((\d+)\)$/,n=>'বাছাই করা দোকানে পাঠান ('+n+')'],[/^Prescription sent to (.+)$/,n=>n+'-এ প্রেসক্রিপশন পাঠানো হয়েছে'],[/^Rs (\d+(?:\.\d+)?) each$/,n=>'প্রতিটি '+n+' টাকা'],[/^Total: Rs (\d+(?:\.\d+)?)$/,n=>'মোট: '+n+' টাকা'],[/^Stock added to (.+)$/,m=>m+'-এর স্টক বাড়ানো হয়েছে'],[/^Not enough stock: (.+)$/,m=>'পর্যাপ্ত স্টক নেই: '+m]
 ];
 function bnC(k){let m;if(BN[k]!=null)return BN[k];if(k.includes(' · '))return k.split(' · ').map(bnC).join(' · ');
   for(const[re,fn]of BN_PAT){if(m=k.match(re))return fn(...m.slice(1))}return bnTok(k)}
@@ -794,7 +810,9 @@ async function ensureDir(uid,pr){
   }catch(e){console.error(e)}}
 function startSync(uid,role){
   stopSync();const col=c=>FB.db.collection(c),by=(c,f)=>col(c).where(f,'==',uid);
-  if(role==='client'){S.pend=4;
+  if(role==='client'){S.pend=6;
+    watch(col('shops'),sn=>{S.shops=arrU(sn)});
+    watch(by('orders','clientUid'),sn=>{S.orders=arr(sn)});
     watch(by('animals','ownerUid'),sn=>{RAW.animals=arr(sn);rebuild()});
     watch(by('alarms','ownerUid'),sn=>{S.alarms=arr(sn)});
     watch(by('appts','clientUid'),sn=>{RAW.appts=arr(sn);rebuild()});
@@ -832,6 +850,15 @@ const A={
     resetArm=0;const d=JSON.parse(SNAP);DKEYS.forEach(k=>S[k]=d[k]);try{localStorage.removeItem('lv-data-v1')}catch(e){}S.animalId=1;S.chartAnimal=1;S.openAppt=null;S.openPatient=null;Object.assign(S.ph,{animalId:1,img:null,res:null,saved:false,busy:false});toast('Demo data reset');render()},
   lang:d=>{LANG=d.v==='bn'?'bn':'en';try{localStorage.setItem('lv-lang',LANG)}catch(e){}setLangUI();render()},
   findFor:d=>{S.vetAnimal=+d.id;S.ctab='consult';render()},
+  pickShop:d=>{S.sendAppt=S.sendAppt==+d.id?null:+d.id;render()},
+  sendSel:d=>{const p=S.appts.find(x=>x.id==+d.id);if(!p||!p.visit||!(p.visit.rx||[]).length)return;const a=animal(p.animalId)||{};let n=0;
+    (S.selShops||[]).forEach(id=>{const sh=S.shops.find(x=>x.id===id);if(!sh||!sh.uid||S.orders.some(o=>String(o.apptId)===String(p.id)&&o.shopUid===sh.uid))return;
+      cloudPut('orders',{id:newId(),apptId:String(p.id),shopId:sh.id,shopUid:sh.uid,vetUid:p.vetUid,clientUid:S.uid,animalId:p.animalId,animalName:a.name||'',species:a.species||'',vet:p.vetName||(p.visit.vet||''),date:T,status:'new',items:p.visit.rx});n++});
+    S.selShops=[];toast('Prescription sent to '+n+' shop(s)');render()},
+  sendRx:d=>{const p=S.appts.find(x=>x.id==+d.id),sh=S.shops.find(x=>x.id==+d.shop);if(!p||!sh||!sh.uid||!p.visit||!(p.visit.rx||[]).length)return;const a=animal(p.animalId)||{};
+    cloudPut('orders',{id:newId(),apptId:String(p.id),shopId:sh.id,shopUid:sh.uid,vetUid:p.vetUid,clientUid:S.uid,animalId:p.animalId,animalName:a.name||'',species:a.species||'',vet:p.vetName||(p.visit.vet||''),date:T,status:'new',items:p.visit.rx});toast('Prescription sent to '+sh.name);render()},
+  saveShop:()=>{const sh=S.shops.find(s=>s.id==S.shopId);if(!sh||sh._local)return;sh.phone=$('#sh-phone').value.trim().slice(0,20);sh.address=$('#sh-addr').value.trim().slice(0,160);cloudPatch('shops',sh.uid,{phone:sh.phone,address:sh.address});toast('Shop details saved');render()},
+  setShopLoc:()=>{const sh=S.shops.find(s=>s.id==S.shopId);if(!sh||sh._local)return;if(!navigator.geolocation){toast('Location is not available on this device');return}toast('Getting your location...');navigator.geolocation.getCurrentPosition(p=>{sh.lat=p.coords.latitude;sh.lng=p.coords.longitude;cloudPatch('shops',sh.uid,{lat:sh.lat,lng:sh.lng});toast('Shop location saved');render()},()=>toast('Could not get location. Please allow location and try again.'),{enableHighAccuracy:true,timeout:15000})},
   delMed:d=>{const sh=S.shops.find(s=>s.id==S.shopId),m=decodeURIComponent(d.m||'');if(!sh||sh._local||!(m in sh.stock))return;delete sh.stock[m];if(S.cloud)cloudPatch('shops',sh.uid,{stock:sh.stock});toast('Medicine removed');render()},
   call:d=>{S.callOpen=S.callOpen==d.id?null:+d.id;render()},
   bookOpen:d=>{S.booking=d.id?+d.id:null;render()},
@@ -842,14 +869,15 @@ const A={
   setLoc:()=>{const v=vet(S.doctorVet);if(!navigator.geolocation){toast('Location is not available on this device');return}toast('Getting your location...');navigator.geolocation.getCurrentPosition(p=>{v.lat=p.coords.latitude;v.lng=p.coords.longitude;cloudPatch('vets',v.uid,{lat:v.lat,lng:v.lng});toast('Clinic location saved');render()},()=>toast('Could not get location. Please allow location and try again.'),{enableHighAccuracy:true,timeout:15000})},
   saveFee:()=>{const v=vet(S.doctorVet);if(S.cloud&&v._local){toast('Your profile goes live after verification.');return}v.fee=Math.max(0,+$('#docFee').value||0);const ph=$('#docPhone');if(ph)v.phone=ph.value.trim();if(S.cloud)cloudPatch('vets',v.uid,{fee:v.fee,phone:v.phone||''});toast(S.cloud?'Details saved':'Fee saved');render()},
   advance:d=>{const o=S.orders.find(x=>x.id==+d.id),sh=S.shops.find(s=>s.id==o.shopId);
-    if(o.status==='new'){const miss=o.items.find(i=>i.med in sh.stock&&(sh.stock[i.med]||0)<i.qty);
+    if(o.status==='new'||o.status==='quoted'){const its=o.reply?o.items.filter((i,k)=>replyOf(o,k)&&replyOf(o,k).avail==='yes'):o.items;const miss=its.find(i=>i.med in sh.stock&&(sh.stock[i.med]||0)<i.qty);
       if(miss){toast('Not enough stock: '+miss.med);return}
-      o.items.forEach(i=>{if(i.med in sh.stock)sh.stock[i.med]-=i.qty});o.status='ready';toast('Order ready for pickup')}
+      its.forEach(i=>{if(i.med in sh.stock)sh.stock[i.med]-=i.qty});o.status='ready';toast('Order ready for pickup')}
     else{o.status='delivered';toast('Order delivered')}
     if(S.cloud){cloudPatch('orders',o.id,{status:o.status});if(!sh._local)cloudPatch('shops',sh.uid,{stock:sh.stock})}render()}
 };
 const C={
   vetAnimal:e=>{S.vetAnimal=+e.value;S.booking=null;S.callOpen=null;render()},
+  selShop:e=>{const id=+e.dataset.shop;S.selShops=S.selShops||[];S.selShops=e.checked?[...new Set([...S.selShops,id])]:S.selShops.filter(x=>x!==id);render()},
   vetNow:e=>{S.vetNow=e.checked;render()},
   chartAnimal:e=>{S.chartAnimal=+e.value;render()},
   phAnimal:e=>{Object.assign(S.ph,{animalId:+e.value,res:null,saved:false});render()},
@@ -864,6 +892,11 @@ const C={
   shop:e=>{S.shopId=+e.value;render()}
 };
 const F={
+  reply:f=>{const o=S.orders.find(x=>x.id==+f.dataset.order);if(!o)return;
+    const items=o.items.map((i,k)=>{const av=f.querySelector(`[data-ra="${k}"]`).value==='yes',pr=Math.max(0,+f.querySelector(`[data-rp="${k}"]`).value||0);return av?{avail:'yes',price:pr}:{avail:'no',price:0}});
+    if(items.some(r=>r.avail==='yes'&&!r.price)){toast('Please enter a price for each available medicine');return}
+    const note=(f.querySelector('input[id^=rp-note]').value||'').trim().slice(0,120),any=items.some(r=>r.avail==='yes');
+    o.reply={items,note};o.status=any?'quoted':'unavailable';cloudPatch('orders',o.id,{reply:o.reply,status:o.status});toast('Reply sent to the owner');render()},
   addMed:()=>{const sh=S.shops.find(s=>s.id==S.shopId);if(!sh||sh._local)return;const name=$('#sm-name').value.replace(/\s+/g,' ').trim().slice(0,60),q=Math.max(0,Math.floor(+$('#sm-qty').value||0));
     if(!name||/[\x00-\x1f]/.test(name)){toast('Please enter a valid medicine name');return}
     const ex=Object.keys(sh.stock).find(k=>k.toLowerCase()===name.toLowerCase()),key=ex||name;sh.stock[key]=(ex?(sh.stock[ex]||0):0)+q;
@@ -892,12 +925,12 @@ S.userName=S.role==='doctor'?(/^dr\.?\s/i.test(n)?n:'Dr. '+n):n;S.screen='app';S
     const rx=[...f.querySelectorAll('#rx-list .rxrow')].map(r=>({med:r.querySelector('[data-r=m]').value.trim(),dose:r.querySelector('[data-r=d]').value.trim()||'As directed',qty:Math.max(1,+r.querySelector('[data-r=q]').value||1)})).filter(r=>r.med);
     const visit={date:T,vet:v.name,diag:$('#c-diag').value.trim(),note:$('#c-note').value.trim()||'No additional notes.',rx};
     if(!S.cloud)a.visits.push(visit);
-    p.status='done';p.visit=visit;p.shopId=+$('#c-shop').value||0;S.openAppt=p.id;
+    p.status='done';p.visit=visit;const cs=$('#c-shop');p.shopId=S.cloud?0:(cs?+cs.value||0:0);S.openAppt=p.id;
     const sh=S.shops.find(x=>x.id==p.shopId);p.shopUid=(sh&&sh.uid)||null;
     if(S.cloud){cloudPatch('appts',p.id,{status:'done',visit,shopId:p.shopId,shopUid:p.shopUid});
       if(rx.length&&sh&&sh.uid)cloudPut('orders',{id:newId(),shopId:sh.id,shopUid:sh.uid,vetUid:S.uid,clientUid:p.clientUid||null,animalId:a.id,animalName:a.name,species:a.species,vet:v.name,date:T,status:'new',items:rx})}
     else if(rx.length)S.orders.push({id:S.nextId++,shopId:p.shopId,animalId:a.id,vet:v.name,date:T,status:'new',items:rx});
-    toast(rx.length&&p.shopId?'Visit saved. Prescription sent to the shop.':'Visit saved to '+a.name+'’s record');render()}
+    toast(rx.length&&p.shopId?'Visit saved. Prescription sent to the shop.':rx.length&&S.cloud?'Visit saved. The owner can now send the prescription to a shop.':'Visit saved to '+a.name+'’s record');render()}
 };
 document.addEventListener('click',e=>{const t=e.target.closest('[data-act]');if(t&&A[t.dataset.act])A[t.dataset.act](t.dataset)});
 document.addEventListener('change',e=>{const k=e.target.dataset.change;if(k&&C[k])C[k](e.target)});
@@ -1055,6 +1088,9 @@ chatSay('bot','Hello! Ask me about vaccines, feeding, common symptoms or how to 
 
 
 Object.assign(BN,{
+'Select':'বাছুন','Lowest price':'সবচেয়ে কম দাম','Select one or more shops and send your prescription to all of them at once. Then compare their replies.':'এক বা একাধিক দোকান বেছে একসাথে প্রেসক্রিপশন পাঠান। তারপর তাদের উত্তর তুলনা করুন।',
+'Available':'পাওয়া যাবে','Not available':'নেই','Shop replied':'দোকান উত্তর দিয়েছে','Not available here':'এখানে পাওয়া যাবে না','Replied, waiting for pickup':'উত্তর দেওয়া হয়েছে, নেওয়ার অপেক্ষায়','Tell the owner what you have and the price.':'কোন ওষুধ আছে আর দাম কত, মালিককে জানান।','Availability':'আছে কি না','Price per unit (Rs)':'প্রতি একক দাম (টাকা)','Note to the owner (optional)':'মালিকের জন্য নোট (ঐচ্ছিক)','e.g. Open till 7 pm':'যেমন: সন্ধ্যা ৭টা পর্যন্ত খোলা','Send reply':'উত্তর পাঠান','Please enter a price for each available medicine':'যে ওষুধ আছে তার প্রতিটির দাম লিখুন','Reply sent to the owner':'মালিককে উত্তর পাঠানো হয়েছে',
+'The animal owner will choose a medicine shop near them and send this prescription.':'প্রাণীর মালিক নিজের কাছের একটি ওষুধের দোকান বেছে এই প্রেসক্রিপশন পাঠাবেন।','Visit saved. The owner can now send the prescription to a shop.':'ভিজিট সংরক্ষিত হয়েছে। মালিক এখন প্রেসক্রিপশন দোকানে পাঠাতে পারবেন।','Where to buy medicines':'ওষুধ কোথায় পাবেন','Send to another shop':'অন্য দোকানে পাঠান','Waiting for the shop':'দোকানের উত্তরের অপেক্ষায়','Ready for pickup':'নেওয়ার জন্য তৈরি','Delivered':'দেওয়া হয়েছে','Shops are shown without distance.':'দূরত্ব ছাড়াই দোকান দেখানো হচ্ছে।','Location not allowed. Shops are shown without distance.':'লোকেশনের অনুমতি দেওয়া হয়নি। দূরত্ব ছাড়াই দোকান দেখানো হচ্ছে।','Allow your location once to see the shop nearest to you. It is used only on your phone and is not saved.':'আপনার কাছের দোকান দেখতে একবার লোকেশনের অনুমতি দিন। এটি শুধু আপনার ফোনে ব্যবহার হয়, সংরক্ষণ হয় না।','Find nearest shop':'কাছের দোকান খুঁজুন','Nearest shop to you':'আপনার সবচেয়ে কাছের দোকান','Send prescription here':'এখানে প্রেসক্রিপশন পাঠান','Sent':'পাঠানো হয়েছে','No medicine shops have joined yet.':'এখনও কোনো ওষুধের দোকান যোগ দেয়নি।','Phone number shown to clients':'ক্লায়েন্টদের দেখানো ফোন নম্বর','Shop address':'দোকানের ঠিকানা','Village or town, landmark':'গ্রাম বা শহর, কাছের চিহ্ন','Shop location is saved. Clients can see how far you are.':'দোকানের লোকেশন সংরক্ষিত। ক্লায়েন্টরা আপনার দূরত্ব দেখতে পারবেন।','Shop location is not set. Clients cannot see your distance yet.':'দোকানের লোকেশন দেওয়া হয়নি। ক্লায়েন্টরা এখনও আপনার দূরত্ব দেখতে পাচ্ছেন না।','Save details':'বিবরণ সংরক্ষণ করুন','Update shop location':'দোকানের লোকেশন আপডেট করুন','Set shop location':'দোকানের লোকেশন দিন','Stand at your shop and tap the location button. Your shop location will be visible to clients.':'দোকানে দাঁড়িয়ে লোকেশন বোতামটি চাপুন। আপনার দোকানের লোকেশন ক্লায়েন্টদের দেখা যাবে।','Shop details saved':'দোকানের বিবরণ সংরক্ষিত','Shop location saved':'দোকানের লোকেশন সংরক্ষিত','No orders yet. Prescriptions sent by animal owners appear here.':'এখনও কোনো অর্ডার নেই। প্রাণীর মালিকদের পাঠানো প্রেসক্রিপশন এখানে আসবে।',
 'Medicine name':'ওষুধের নাম','Quantity':'পরিমাণ','Add medicine':'ওষুধ যোগ করুন','Remove':'সরান','e.g. Pantoprazole inj':'যেমন: প্যান্টোপ্রাজোল ইনজেকশন','Medicine added':'ওষুধ যোগ হয়েছে','Medicine removed':'ওষুধ সরানো হয়েছে','Please enter a valid medicine name':'সঠিক ওষুধের নাম লিখুন','WhatsApp':'হোয়াটসঅ্যাপ',
 'Nearest doctor to you':'আপনার সবচেয়ে কাছের ডাক্তার','Find nearest doctor':'কাছের ডাক্তার খুঁজুন','Update my location':'আমার লোকেশন আপডেট করুন','Finding your location...':'আপনার লোকেশন খোঁজা হচ্ছে...','Location not allowed. Doctors are shown without distance.':'লোকেশনের অনুমতি দেওয়া হয়নি। দূরত্ব ছাড়াই ডাক্তার দেখানো হচ্ছে।','Could not get your location. Please try again.':'লোকেশন পাওয়া যায়নি। আবার চেষ্টা করুন।','Sorted by distance from you. Straight-line distance, the road may be longer.':'আপনার থেকে দূরত্ব অনুযায়ী সাজানো। এটি সরলরেখার দূরত্ব, রাস্তা বেশি হতে পারে।','Allow your location once to see the doctor nearest to you. It is used only on your phone and is not saved.':'আপনার কাছের ডাক্তার দেখতে একবার লোকেশনের অনুমতি দিন। এটি শুধু আপনার ফোনে ব্যবহার হয়, সংরক্ষণ হয় না।','Clinic location is saved. Clients can see how far you are.':'ক্লিনিকের লোকেশন সংরক্ষিত। ক্লায়েন্টরা আপনার দূরত্ব দেখতে পারবেন।','Clinic location is not set. Clients cannot see your distance yet.':'ক্লিনিকের লোকেশন দেওয়া হয়নি। ক্লায়েন্টরা এখনও আপনার দূরত্ব দেখতে পাচ্ছেন না।','Update clinic location':'ক্লিনিকের লোকেশন আপডেট করুন','Set clinic location':'ক্লিনিকের লোকেশন দিন','Stand at your clinic and tap the button. Your clinic location will be visible to clients.':'ক্লিনিকে দাঁড়িয়ে বোতামটি চাপুন। আপনার ক্লিনিকের লোকেশন ক্লায়েন্টদের দেখা যাবে।','Clinic location saved':'ক্লিনিকের লোকেশন সংরক্ষিত','Getting your location...':'আপনার লোকেশন নেওয়া হচ্ছে...',
 'Your account and your animal records are stored securely online. You can use them from any phone.':'আপনার অ্যাকাউন্ট ও প্রাণীর রেকর্ড নিরাপদে অনলাইনে থাকে। যেকোনো ফোন থেকে ব্যবহার করতে পারবেন।',
