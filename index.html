@@ -40,6 +40,9 @@ button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-vis
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .between{justify-content:space-between}
 .muted{color:var(--muted)} .small{font-size:.8rem}
+.popbg{position:fixed;inset:0;background:rgba(10,20,20,.55);z-index:60;display:flex;align-items:center;justify-content:center;padding:16px}
+.pop{background:var(--card,#fff);color:inherit;border-radius:16px;max-width:440px;width:100%;max-height:86vh;overflow:auto;padding:18px;box-shadow:0 20px 60px rgba(0,0,0,.35);border:1px solid var(--line,#d8e2e0)}
+.pop h2{margin:0 0 10px}.pop .pi{border-left:4px solid var(--accent);padding:6px 10px;margin:8px 0;background:rgba(127,127,127,.08);border-radius:0 8px 8px 0}
 .alert{background:var(--warn-bg);color:var(--warn);border-radius:10px;padding:12px 16px}
 .alert ul{margin:6px 0 0;padding-left:18px}
 .alist{display:flex;flex-direction:column;gap:8px}
@@ -479,6 +482,16 @@ function noticeList(){
   const today=new Date().toISOString().slice(0,10),sp=new Set(S.animals.map(a=>String(a.species).toLowerCase()));
   const src=S.cloud?(S.notices||[]):[{id:'demo',title:'Sample: FMD vaccination camp',body:'This is a sample notice. Real notices come from the Animal Resource Development Department or the Lifeline VET team.',species:'All',area:'Sample village',start:today,end:'',source:'Sample',contact:''}];
   return src.filter(n=>(!n.end||n.end>=today)&&(!n.species||/^all$/i.test(String(n.species).trim())||!sp.size||String(n.species).split(/[,;]/).some(x=>sp.has(x.trim().toLowerCase())))).sort((a,b)=>String(a.start||'').localeCompare(String(b.start||''))).slice(0,5)}
+function popupHtml(){
+  if(S.screen!=='app'||S.role!=='client'){S.popDone=false;S.popOpen=false;return ''}
+  if(S.cloud&&(S.pend>0||S.syncErr))return '';
+  const va=vaccAlerts(),nl=noticeList();
+  if(!S.popDone){S.popDone=true;S.popOpen=S.animals.length>0&&(va.length>0||nl.length>0)}
+  if(!S.popOpen)return '';
+  return `<div class="popbg" role="dialog" aria-modal="true" aria-label="Reminders for you"><div class="pop"><h2>Reminders for you</h2>
+  ${va.length?`<h3 style="margin:8px 0 2px">Vaccines due</h3>${va.slice(0,6).map(x=>`<div class="pi row between"><div><b>${esc(x.a.name)}</b> <span class="muted">${esc(x.v.n)}</span><div class="muted small">Due ${fd(x.v.next)}</div></div><span class="chip ${x.s[0]}">${x.s[1]}</span></div>`).join('')}`:''}
+  ${nl.length?`<h3 style="margin:10px 0 2px">Campaigns and notices</h3>${nl.slice(0,3).map(n=>`<div class="pi"><b>${esc(n.title)}</b><div class="muted small">${n.start?esc(n.start)+(n.end?' to '+esc(n.end):''):''}${n.area?' · '+esc(n.area):''}</div>${n.body?`<div class="small">${esc(n.body)}</div>`:''}${n.contact?`<div class="muted small">Contact: ${esc(n.contact)}</div>`:''}<div class="muted small">Source: ${esc(n.source||'Lifeline VET')}</div></div>`).join('')}`:''}
+  <div class="row" style="margin-top:12px"><button class="btn" data-act="popClose">Got it</button>${va.length?'<button class="btn ghost" data-act="popAlerts">View alerts</button>':''}</div></div></div>`}
 function noticeHtml(){
   const l=noticeList();if(!l.length)return '';
   return `<section class="stack" style="gap:8px"><h3 style="margin:0">Campaigns and notices</h3>${l.map(n=>{const msg=`${n.title}${n.area?' - '+n.area:''}${n.start?' ('+n.start+(n.end?' to '+n.end:'')+')':''}. Lifeline VET`;return `<div class="panel" style="border-left:4px solid var(--accent)"><b>${esc(n.title)}</b><div class="meta" style="display:flex;flex-wrap:wrap;gap:4px 14px;margin:4px 0">${n.start?`<span>${esc(n.start)}${n.end?' to '+esc(n.end):''}</span>`:''}${n.area?`<span>${esc(n.area)}</span>`:''}${n.species?`<span>${esc(n.species)}</span>`:''}</div>${n.body?`<div>${esc(n.body)}</div>`:''}${n.contact?`<div class="muted small">Contact: ${esc(n.contact)}</div>`:''}<div class="row between" style="margin-top:6px"><span class="muted small">Source: ${esc(n.source||'Lifeline VET')}</span><a class="btn ghost sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}">Share on WhatsApp</a></div></div>`}).join('')}</section>`}
@@ -522,7 +535,7 @@ function alertsView(){
 }
 const isoOf=ts=>{const d=new Date(ts);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 function vaxForm(a,v){const e=S.vaxEdit;if(!e||e.a!=a.id||e.n!==v.n)return '';
-  return `<form class="panel stack" style="margin:0 0 12px;gap:8px" data-form="vax" data-a="${a.id}" data-n="${encodeURIComponent(v.n)}"><b>When was ${esc(v.n)} last given to ${esc(a.name)}?</b><label style="max-width:240px">Date given<input id="vx-d" type="date" required min="1990-01-01" max="${isoOf(T)}" value="${v.last?isoOf(v.last):''}"></label><label class="row" style="gap:8px;align-items:center"><input id="vx-al" type="checkbox" checked> Also set an alarm 7 days before the next dose</label><label style="max-width:240px">Repeat every<select id="vx-iv">${[...new Set([90,120,180,365,v.iv])].sort((x,y)=>x-y).map(n=>`<option value="${n}" ${n===v.iv?'selected':''}>${n===90?'3 months':n===120?'4 months':n===180?'6 months':n===365?'1 year':n+' days'}</option>`).join('')}</select></label><div class="muted small">The next due date is worked out from this gap. The gap changes with the vaccine and your vet, so please confirm it with your doctor.</div><div class="row"><button class="btn" type="submit">Save</button><button class="btn ghost" type="button" data-act="vaxClose">Cancel</button>${v.last?'<button class="btn ghost" type="button" data-act="vaxClear" data-a="'+a.id+'" data-n="'+encodeURIComponent(v.n)+'">Mark as not given</button>':''}</div></form>`}
+  return `<form class="panel stack" style="margin:0 0 12px;gap:8px" data-form="vax" data-a="${a.id}" data-n="${encodeURIComponent(v.n)}"><b>When was ${esc(v.n)} last given to ${esc(a.name)}?</b><label style="max-width:240px">Date given<input id="vx-d" type="date" required min="1990-01-01" max="${isoOf(T)}" value="${v.last?isoOf(v.last):''}"></label><label style="max-width:240px">Repeat every<select id="vx-iv">${[...new Set([90,120,180,365,v.iv])].sort((x,y)=>x-y).map(n=>`<option value="${n}" ${n===v.iv?'selected':''}>${n===90?'3 months':n===120?'4 months':n===180?'6 months':n===365?'1 year':n+' days'}</option>`).join('')}</select></label><div class="muted small">The next due date is worked out from this gap. The gap changes with the vaccine and your vet, so please confirm it with your doctor.</div><div class="row"><button class="btn" type="submit">Save</button><button class="btn ghost" type="button" data-act="vaxClose">Cancel</button>${v.last?'<button class="btn ghost" type="button" data-act="vaxClear" data-a="'+a.id+'" data-n="'+encodeURIComponent(v.n)+'">Mark as not given</button>':''}</div></form>`}
 function chartView(){
   const a=animal(S.chartAnimal)||S.animals[0], g=GUIDE[a.species];
   return `<div class="stack"><div class="panel"><label style="max-width:340px">Animal<select id="chartAnimal" data-change="chartAnimal">${animalOpts(a.id)}</select></label></div>
@@ -758,6 +771,7 @@ function render(){
   document.body.classList.toggle('on-landing',S.screen==='landing');
   const vb=S.screen==='app'&&S.cloud&&S.profile&&S.profile.role!=='client'&&!S.profile.verified?'<div class="notice">Your registration is being verified by the Lifeline VET team. You can explore the app meanwhile. <button class="btn sm ghost" style="margin-left:8px" data-act="recheck">Check again</button></div>':'';
   $('#app').insertAdjacentHTML('afterbegin',vb);
+  document.querySelectorAll('.popbg').forEach(e=>e.remove());const pp=popupHtml();if(pp)document.body.insertAdjacentHTML('beforeend',pp);
   applyLang(document.body);
   saveData();
 }
@@ -871,6 +885,8 @@ const A={
     cloudPut('orders',{id:newId(),apptId:String(p.id),shopId:sh.id,shopUid:sh.uid,vetUid:p.vetUid,clientUid:S.uid,animalId:p.animalId,animalName:a.name||'',species:a.species||'',vet:p.vetName||(p.visit.vet||''),date:T,status:'new',items:p.visit.rx});toast('Prescription sent to '+sh.name);render()},
   saveShop:()=>{const sh=S.shops.find(s=>s.id==S.shopId);if(!sh||sh._local)return;sh.phone=$('#sh-phone').value.trim().slice(0,20);sh.address=$('#sh-addr').value.trim().slice(0,160);cloudPatch('shops',sh.uid,{phone:sh.phone,address:sh.address});toast('Shop details saved');render()},
   setShopLoc:()=>{const sh=S.shops.find(s=>s.id==S.shopId);if(!sh||sh._local)return;if(!navigator.geolocation){toast('Location is not available on this device');return}toast('Getting your location...');navigator.geolocation.getCurrentPosition(p=>{sh.lat=p.coords.latitude;sh.lng=p.coords.longitude;cloudPatch('shops',sh.uid,{lat:sh.lat,lng:sh.lng});toast('Shop location saved');render()},()=>toast('Could not get location. Please allow location and try again.'),{enableHighAccuracy:true,timeout:15000})},
+  popClose:()=>{S.popOpen=false;render()},
+  popAlerts:()=>{S.popOpen=false;S.ctab='alerts';render()},
   vaxOpen:d=>{const id=+d.a;S.vaxEdit={a:id,n:decodeURIComponent(d.n)};S.chartAnimal=id;S.ctab='chart';render()},
   vaxClose:()=>{S.vaxEdit=null;render()},
   vaxClear:d=>{const a=animal(+d.a),v=a&&a.vacc.find(x=>x.n===decodeURIComponent(d.n));if(!v)return;v.last=null;v.next=at(7);S.vaxEdit=null;cloudSaveAnimal(a);toast('Marked as not given');render()},
@@ -911,7 +927,6 @@ const F={
     const [y,m,d]=$('#vx-d').value.split('-').map(Number);if(!y||!m||!d){toast('Please choose a date');return}
     const last=new Date(y,m-1,d).getTime();if(last>T){toast('The date cannot be in the future');return}if(y<1990){toast('Please check the date');return}
     v.iv=+$('#vx-iv').value||v.iv;v.last=last;v.next=new Date(y,m-1,d+Math.round(v.iv)).getTime();
-    if($('#vx-al').checked){const when=Math.max(T,v.next-7*D);const al={id:newId(),animalId:a.id,text:a.name+': '+v.n+' is due',ts:when,time:'09:00'};if(S.cloud)al.ownerUid=S.uid;S.alarms.push(al);cloudPut('alarms',al)}
     S.vaxEdit=null;cloudSaveAnimal(a);toast(v.n+' saved. Next due '+fdE(v.next));render()},
   reply:f=>{const o=S.orders.find(x=>x.id==+f.dataset.order);if(!o)return;
     const items=o.items.map((i,k)=>{const av=f.querySelector(`[data-ra="${k}"]`).value==='yes',pr=Math.max(0,+f.querySelector(`[data-rp="${k}"]`).value||0);return av?{avail:'yes',price:pr}:{avail:'no',price:0}});
@@ -1109,6 +1124,7 @@ chatSay('bot','Hello! Ask me about vaccines, feeding, common symptoms or how to 
 
 
 Object.assign(BN,{
+'Reminders for you':'আপনার জন্য অনুস্মারক','Vaccines due':'টিকা বাকি আছে','Got it':'বুঝেছি','View alerts':'সতর্কতা দেখুন',
 'Repeat every':'কত দিন পর পর','3 months':'৩ মাস','4 months':'৪ মাস','6 months':'৬ মাস','1 year':'১ বছর','The next due date is worked out from this gap. The gap changes with the vaccine and your vet, so please confirm it with your doctor.':'এই ব্যবধান ধরে পরের তারিখ ঠিক হয়। ব্যবধান টিকা ও ডাক্তারের উপর নির্ভর করে, তাই ডাক্তারের কাছে নিশ্চিত হয়ে নিন।','Record a past dose':'আগের ডোজ লিখুন','Edit last dose date':'শেষ ডোজের তারিখ বদলান','Date given':'যে তারিখে দেওয়া হয়েছে','Also set an alarm 7 days before the next dose':'পরের ডোজের ৭ দিন আগে একটি অ্যালার্মও সেট করুন','Mark as not given':'দেওয়া হয়নি হিসেবে চিহ্নিত করুন','Already given? Record date':'আগেই দেওয়া হয়েছে? তারিখ লিখুন','Please choose a date':'একটি তারিখ বাছুন','The date cannot be in the future':'তারিখ ভবিষ্যতের হতে পারবে না','Please check the date':'তারিখটি আবার দেখুন','Marked as not given':'দেওয়া হয়নি হিসেবে চিহ্নিত','If your animal already had some vaccines, tap Record a past dose under each vaccine and enter the date. The next due date and the alarm will then be set from that date.':'আপনার প্রাণীর আগে কোনো টিকা দেওয়া হয়ে থাকলে, প্রতিটি টিকার নিচে “আগের ডোজ লিখুন” চেপে তারিখ দিন। তখন পরের তারিখ ও অ্যালার্ম সেই তারিখ থেকে ঠিক হবে।',
 'Campaigns and notices':'ক্যাম্পেইন ও বিজ্ঞপ্তি','Share on WhatsApp':'হোয়াটসঅ্যাপে শেয়ার করুন','Sample: FMD vaccination camp':'নমুনা: FMD টিকাকরণ ক্যাম্প','This is a sample notice. Real notices come from the Animal Resource Development Department or the Lifeline VET team.':'এটি একটি নমুনা বিজ্ঞপ্তি। আসল বিজ্ঞপ্তি প্রাণিসম্পদ উন্নয়ন দপ্তর বা Lifeline VET টিম থেকে আসে।','Sample village':'নমুনা গ্রাম','Sample':'নমুনা',
 'Select':'বাছুন','Lowest price':'সবচেয়ে কম দাম','Select one or more shops and send your prescription to all of them at once. Then compare their replies.':'এক বা একাধিক দোকান বেছে একসাথে প্রেসক্রিপশন পাঠান। তারপর তাদের উত্তর তুলনা করুন।',
