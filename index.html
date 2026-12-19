@@ -334,7 +334,7 @@ async function fbEnter(u,auto){
     if(!auto&&S.role&&pr.role!==S.role){await FB.auth.signOut();S.authErr='This account is registered as '+ROLE[pr.role].t+'. Please choose that option on the first page.';S.authBusy=false;render();return}
     S.role=pr.role;S.profile=pr;S.userName=pr.role==='doctor'?(/^dr\.?\s/i.test(pr.name)?pr.name:'Dr. '+pr.name):pr.name;
     S.uid=u.uid;S.cloud=true;S.demo=false;S.authErr='';S.authBusy=false;S.screen='app';S.ctab='consult';S.dtab='appts';
-    stopSync();S.animals=[];S.vets=[];S.shops=[];S.appts=[];S.alarms=[];S.orders=[];S.openAppt=null;S.openPatient=null;S.booking=null;S.callOpen=null;S.sendAppt=null;S.selShops=[];S.adding=false;S.syncErr='';S.pend=1;
+    stopSync();S.animals=[];S.vets=[];S.shops=[];S.appts=[];S.alarms=[];S.orders=[];S.openAppt=null;S.openPatient=null;S.booking=null;S.callOpen=null;S.sendAppt=null;S.selShops=[];S.vaxEdit=null;S.vaxHint=null;S.adding=false;S.syncErr='';S.pend=1;
     await ensureDir(u.uid,pr);startSync(u.uid,pr.role);
     if(!auto)toast('Logged in as '+S.userName);render();
   }catch(e){S.authErr=(e&&e.code==='permission-denied')?'Could not read your profile (permission). Please contact the Lifeline VET team.':authMsg(e);S.authBusy=false;try{await FB.auth.signOut()}catch(x){}render()}}
@@ -475,6 +475,13 @@ function consultView(){
      ${S.callOpen==v.id?(v.phone?`<div class="callbox">Call ${esc(v.name)} on <b>${esc(v.phone)}</b> <a href="tel:${v.phone.replace(/\s/g,'')}">Open dialer</a>${S.cloud?'':'<div class="muted small">Sample number for this prototype.</div>'}</div>`:'<div class="callbox muted">This doctor has not added a phone number yet. Please use Book.</div>'):''}
      ${S.booking==v.id?`<form class="form" style="margin-top:14px" data-form="book" data-vet="${v.id}"><label>Time slot<select id="b-slot">${v.slots.map(s=>`<option>${esc(s)}</option>`).join('')}</select></label><label class="full">What is the problem?<input id="b-reason" required placeholder="e.g. Not eating since yesterday"></label><div class="row full"><button class="btn" type="submit">Confirm booking for ${esc(a.name)}</button><button class="btn ghost" type="button" data-act="bookOpen" data-id="">Cancel</button></div></form>`:''}</article>`).join(''):`<div class="empty">No doctors match. Try turning off "Available now only".</div>`}</div></div>`;
 }
+function noticeList(){
+  const today=new Date().toISOString().slice(0,10),sp=new Set(S.animals.map(a=>String(a.species).toLowerCase()));
+  const src=S.cloud?(S.notices||[]):[{id:'demo',title:'Sample: FMD vaccination camp',body:'This is a sample notice. Real notices come from the Animal Resource Development Department or the Lifeline VET team.',species:'All',area:'Sample village',start:today,end:'',source:'Sample',contact:''}];
+  return src.filter(n=>(!n.end||n.end>=today)&&(!n.species||/^all$/i.test(String(n.species).trim())||!sp.size||String(n.species).split(/[,;]/).some(x=>sp.has(x.trim().toLowerCase())))).sort((a,b)=>String(a.start||'').localeCompare(String(b.start||''))).slice(0,5)}
+function noticeHtml(){
+  const l=noticeList();if(!l.length)return '';
+  return `<section class="stack" style="gap:8px"><h3 style="margin:0">Campaigns and notices</h3>${l.map(n=>{const msg=`${n.title}${n.area?' - '+n.area:''}${n.start?' ('+n.start+(n.end?' to '+n.end:'')+')':''}. Lifeline VET`;return `<div class="panel" style="border-left:4px solid var(--accent)"><b>${esc(n.title)}</b><div class="meta" style="display:flex;flex-wrap:wrap;gap:4px 14px;margin:4px 0">${n.start?`<span>${esc(n.start)}${n.end?' to '+esc(n.end):''}</span>`:''}${n.area?`<span>${esc(n.area)}</span>`:''}${n.species?`<span>${esc(n.species)}</span>`:''}</div>${n.body?`<div>${esc(n.body)}</div>`:''}${n.contact?`<div class="muted small">Contact: ${esc(n.contact)}</div>`:''}<div class="row between" style="margin-top:6px"><span class="muted small">Source: ${esc(n.source||'Lifeline VET')}</span><a class="btn ghost sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}">Share on WhatsApp</a></div></div>`}).join('')}</section>`}
 function recordsView(){
   const al=vaccAlerts();
   const banner=al.length?`<div class="alert"><b>${al.length} vaccination${al.length>1?'s':''} need attention</b> <button class="btn sm ghost" style="margin-left:8px" data-act="ctab" data-v="alerts">See alerts</button></div>`:'';
@@ -488,7 +495,7 @@ function recordsView(){
     <label>Weight<input id="f-wt" placeholder="e.g. 12 kg"></label>
     <label>Allergies or conditions<input id="f-al" placeholder="None known"></label></div>
     <div class="row"><button class="btn" type="submit">Save animal</button><button class="btn ghost" type="button" data-act="addToggle">Cancel</button></div></form>`:'';
-  return `<div class="stack">${banner}<div class="grid"><div class="stack"><div class="alist">${list}</div><button class="btn ghost" data-act="addToggle">+ Enter details of a new animal</button></div>
+  return `<div class="stack">${noticeHtml()}${banner}<div class="grid"><div class="stack"><div class="alist">${list}</div><button class="btn ghost" data-act="addToggle">+ Enter details of a new animal</button></div>
     <div class="stack">${addForm}${profile(animal(S.animalId),'client')}</div></div></div>`;
 }
 function profile(a,mode){
@@ -505,7 +512,7 @@ function alertsView(){
   const va=vaccAlerts();
   const al=[...S.alarms].sort((x,y)=>x.ts-y.ts);
   const iso=new Date(T).toLocaleDateString('en-CA');
-  return `<div class="cols"><div class="stack"><h2>Vaccination alerts</h2>${va.length?va.map(x=>`<div class="panel row between"><div><b>${esc(x.a.name)}</b> <span class="muted">${esc(x.v.n)}</span><div class="muted small">Due ${fd(x.v.next)}</div></div><span class="chip ${x.s[0]}">${x.s[1]}</span></div>`).join(''):'<div class="empty">Nothing is due. All vaccinations are up to date.</div>'}</div>
+  return `<div class="cols"><div class="stack"><h2>Vaccination alerts</h2>${va.length?va.map(x=>`<div class="panel row between"><div><b>${esc(x.a.name)}</b> <span class="muted">${esc(x.v.n)}</span><div class="muted small">Due ${fd(x.v.next)}</div><div style="margin-top:6px"><button class="btn sm ghost" data-act="vaxOpen" data-a="${x.a.id}" data-n="${encodeURIComponent(x.v.n)}" data-go="1">Already given? Record date</button></div></div><span class="chip ${x.s[0]}">${x.s[1]}</span></div>`).join(''):'<div class="empty">Nothing is due. All vaccinations are up to date.</div>'}</div>
    <div class="stack"><h2>Your alarms</h2>${al.length?al.map(x=>`<div class="panel row between"><div><b>${esc(x.text)}</b><div class="muted small">${esc(animal(x.animalId)?.name||'')} · ${fdl(x.ts)}, ${esc(x.time)}</div></div><button class="btn sm ghost" data-act="delAlarm" data-id="${x.id}">Delete</button></div>`).join(''):'<div class="empty">No alarms set.</div>'}
    <form class="panel stack" data-form="alarm"><h3>Set an alarm</h3><div class="form">
     <label>Animal<select id="al-a">${animalOpts(S.animalId)}</select></label>
@@ -513,12 +520,16 @@ function alertsView(){
     <label>Date<input id="al-d" type="date" required value="${iso}"></label><label>Time<input id="al-h" type="time" required value="08:00"></label></div>
     <div><button class="btn" type="submit">Save alarm</button></div></form></div></div>`;
 }
+const isoOf=ts=>{const d=new Date(ts);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+function vaxForm(a,v){const e=S.vaxEdit;if(!e||e.a!=a.id||e.n!==v.n)return '';
+  return `<form class="panel stack" style="margin:0 0 12px;gap:8px" data-form="vax" data-a="${a.id}" data-n="${encodeURIComponent(v.n)}"><b>When was ${esc(v.n)} last given to ${esc(a.name)}?</b><label style="max-width:240px">Date given<input id="vx-d" type="date" required min="1990-01-01" max="${isoOf(T)}" value="${v.last?isoOf(v.last):''}"></label><label class="row" style="gap:8px;align-items:center"><input id="vx-al" type="checkbox" checked> Also set an alarm 7 days before the next dose</label><label style="max-width:240px">Repeat every<select id="vx-iv">${[...new Set([90,120,180,365,v.iv])].sort((x,y)=>x-y).map(n=>`<option value="${n}" ${n===v.iv?'selected':''}>${n===90?'3 months':n===120?'4 months':n===180?'6 months':n===365?'1 year':n+' days'}</option>`).join('')}</select></label><div class="muted small">The next due date is worked out from this gap. The gap changes with the vaccine and your vet, so please confirm it with your doctor.</div><div class="row"><button class="btn" type="submit">Save</button><button class="btn ghost" type="button" data-act="vaxClose">Cancel</button>${v.last?'<button class="btn ghost" type="button" data-act="vaxClear" data-a="'+a.id+'" data-n="'+encodeURIComponent(v.n)+'">Mark as not given</button>':''}</div></form>`}
 function chartView(){
   const a=animal(S.chartAnimal)||S.animals[0], g=GUIDE[a.species];
   return `<div class="stack"><div class="panel"><label style="max-width:340px">Animal<select id="chartAnimal" data-change="chartAnimal">${animalOpts(a.id)}</select></label></div>
+   ${S.vaxHint===a.id?'<div class="alert">If your animal already had some vaccines, tap <b>Record a past dose</b> under each vaccine and enter the date. The next due date and the alarm will then be set from that date.</div>':''}
    <section class="panel"><h3>${esc(a.name)}’s vaccine chart</h3><p class="muted small" style="margin:2px 0 6px">Each bar runs from the last dose to the next due date.</p>
    ${a.vacc.length?a.vacc.map(v=>{const s=stat(v);let p=v.last?Math.min(100,Math.max(0,(T-v.last)/(v.next-v.last)*100)):0;if(s[2]<0)p=100;
-     return `<div class="vrow"><div><b>${esc(v.n)}</b><div class="muted small">Every ${v.iv>=365?(v.iv/365)+' yr':v.iv+' days'}</div></div><div class="bar" role="img" aria-label="${esc(v.n)} ${s[1]}"><i class="${s[0]}" style="width:${p}%"></i></div><div><span class="chip ${s[0]}">${s[1]}</span><div class="muted small">Last ${fd(v.last)}<br>Next ${fd(v.next)}</div></div></div>`}).join(''):'<p class="muted">No schedule for this species yet.</p>'}</section>
+     return `<div class="vrow"><div><b>${esc(v.n)}</b><div class="muted small">Every ${v.iv>=365?(v.iv/365)+' yr':v.iv+' days'}</div></div><div class="bar" role="img" aria-label="${esc(v.n)} ${s[1]}"><i class="${s[0]}" style="width:${p}%"></i></div><div><span class="chip ${s[0]}">${s[1]}</span><div class="muted small">Last ${fd(v.last)}<br>Next ${fd(v.next)}</div></div></div><div style="margin:-2px 0 10px"><button class="btn sm ghost" data-act="vaxOpen" data-a="${a.id}" data-n="${encodeURIComponent(v.n)}">${v.last?'Edit last dose date':'Record a past dose'}</button></div>${vaxForm(a,v)}`}).join(''):'<p class="muted">No schedule for this species yet.</p>'}</section>
    <section class="panel"><h3>General schedule for ${esc(a.species.toLowerCase())}s</h3>${g?`<div class="tw"><table><thead><tr><th>When</th><th>What</th></tr></thead><tbody>${g.map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</tbody></table></div>`:'<p class="muted">Ask your doctor for the right schedule.</p>'}
    <p class="muted small" style="margin:10px 0 0">General guide only. Schedules differ by region, vaccine brand and local disease risk. Follow your doctor’s advice.</p></section></div>`;
 }
@@ -713,7 +724,7 @@ const BN_PAT=[
  [/^(.+) (Up to date|Overdue by \d+ d|Due in \d+ d|Due today)$/,(n,s)=>n+' '+bnSt(s)],
  [/^PDF downloaded: (.+)\. If nothing downloads, open this page in Chrome\.$/,f=>'পিডিএফ ডাউনলোড হয়েছে: '+f+'। কিছু ডাউনলোড না হলে পেজটি ক্রোমে খুলুন।'],
  [/^(.+) marked given\. Next due (.+)$/,(v,d)=>v+' দেওয়া হয়েছে চিহ্নিত। পরের তারিখ '+d],[/^Booked (.+) with (.+)$/,(s,v)=>bnC(v)+'-এর সঙ্গে '+bnTok(s)+' বুক হয়েছে'],
- [/^(.+) added with the standard (.+) schedule$/,(n,s)=>n+' যোগ হয়েছে, '+(BN_SPL[s]||s)+'-এর নির্ধারিত সূচি সহ'],[/^Prescription sent to (\d+) shop\(s\)$/,n=>n+'টি দোকানে প্রেসক্রিপশন পাঠানো হয়েছে'],[/^Send to selected shops \((\d+)\)$/,n=>'বাছাই করা দোকানে পাঠান ('+n+')'],[/^Prescription sent to (.+)$/,n=>n+'-এ প্রেসক্রিপশন পাঠানো হয়েছে'],[/^Rs (\d+(?:\.\d+)?) each$/,n=>'প্রতিটি '+n+' টাকা'],[/^Total: Rs (\d+(?:\.\d+)?)$/,n=>'মোট: '+n+' টাকা'],[/^Stock added to (.+)$/,m=>m+'-এর স্টক বাড়ানো হয়েছে'],[/^Not enough stock: (.+)$/,m=>'পর্যাপ্ত স্টক নেই: '+m]
+ [/^(.+) added with the standard (.+) schedule$/,(n,s)=>n+' যোগ হয়েছে, '+(BN_SPL[s]||s)+'-এর নির্ধারিত সূচি সহ'],[/^(.+) saved\. Next due (.+)$/,(n,d)=>n+' সংরক্ষিত। পরের তারিখ '+d],[/^When was (.+) last given to (.+)\?$/,(v,a)=>a+'-কে '+v+' শেষ কবে দেওয়া হয়েছিল?'],[/^(.+): (.+) is due$/,(a,v)=>a+': '+v+' দেওয়ার সময় হয়েছে'],[/^Source: (.+)$/,n=>'সূত্র: '+n],[/^Contact: (.+)$/,n=>'যোগাযোগ: '+n],[/^Prescription sent to (\d+) shop\(s\)$/,n=>n+'টি দোকানে প্রেসক্রিপশন পাঠানো হয়েছে'],[/^Send to selected shops \((\d+)\)$/,n=>'বাছাই করা দোকানে পাঠান ('+n+')'],[/^Prescription sent to (.+)$/,n=>n+'-এ প্রেসক্রিপশন পাঠানো হয়েছে'],[/^Rs (\d+(?:\.\d+)?) each$/,n=>'প্রতিটি '+n+' টাকা'],[/^Total: Rs (\d+(?:\.\d+)?)$/,n=>'মোট: '+n+' টাকা'],[/^Stock added to (.+)$/,m=>m+'-এর স্টক বাড়ানো হয়েছে'],[/^Not enough stock: (.+)$/,m=>'পর্যাপ্ত স্টক নেই: '+m]
 ];
 function bnC(k){let m;if(BN[k]!=null)return BN[k];if(k.includes(' · '))return k.split(' · ').map(bnC).join(' · ');
   for(const[re,fn]of BN_PAT){if(m=k.match(re))return fn(...m.slice(1))}return bnTok(k)}
@@ -765,7 +776,7 @@ function cloudPatch(k,id,patch){if(!S.cloud||!FB)return;FB.db.collection(k).doc(
 function cloudDel(k,id){if(!S.cloud||!FB)return;FB.db.collection(k).doc(String(id)).delete().catch(cloudErr)}
 function stopSync(){UNSUB.forEach(f=>{try{f()}catch(e){}});UNSUB=[];RAW.animals=[];RAW.appts=[]}
 function restoreDemo(){try{const d=JSON.parse(SNAP);DKEYS.forEach(k=>S[k]=d[k])}catch(e){}loadData();S.animalId=1;S.chartAnimal=1;S.vetAnimal=1;S.doctorVet=1;S.shopId=1;S.openAppt=null;S.openPatient=null;S.booking=null;S.callOpen=null;S.adding=false;Object.assign(S.ph,{animalId:1,img:null,res:null,saved:false,busy:false})}
-function leaveCloud(){stopSync();S.uid=null;S.pend=0;S.syncErr='';restoreDemo()}
+function leaveCloud(){S.notices=null;stopSync();S.uid=null;S.pend=0;S.syncErr='';restoreDemo()}
 function syncView(){
   if(S.syncErr==='perm')return `<div class="empty"><p class="autherr" role="alert">Could not open your data. Please contact the Lifeline VET team.</p></div>`;
   if(S.syncErr)return `<div class="empty">No internet connection. Please try again.</div>`;
@@ -810,8 +821,9 @@ async function ensureDir(uid,pr){
   }catch(e){console.error(e)}}
 function startSync(uid,role){
   stopSync();const col=c=>FB.db.collection(c),by=(c,f)=>col(c).where(f,'==',uid);
-  if(role==='client'){S.pend=6;
+  if(role==='client'){S.pend=7;
     watch(col('shops'),sn=>{S.shops=arrU(sn)});
+    watch(col('notices'),sn=>{S.notices=sn.docs.map(d=>({...d.data(),id:d.id}))});
     watch(by('orders','clientUid'),sn=>{S.orders=arr(sn)});
     watch(by('animals','ownerUid'),sn=>{RAW.animals=arr(sn);rebuild()});
     watch(by('alarms','ownerUid'),sn=>{S.alarms=arr(sn)});
@@ -859,6 +871,9 @@ const A={
     cloudPut('orders',{id:newId(),apptId:String(p.id),shopId:sh.id,shopUid:sh.uid,vetUid:p.vetUid,clientUid:S.uid,animalId:p.animalId,animalName:a.name||'',species:a.species||'',vet:p.vetName||(p.visit.vet||''),date:T,status:'new',items:p.visit.rx});toast('Prescription sent to '+sh.name);render()},
   saveShop:()=>{const sh=S.shops.find(s=>s.id==S.shopId);if(!sh||sh._local)return;sh.phone=$('#sh-phone').value.trim().slice(0,20);sh.address=$('#sh-addr').value.trim().slice(0,160);cloudPatch('shops',sh.uid,{phone:sh.phone,address:sh.address});toast('Shop details saved');render()},
   setShopLoc:()=>{const sh=S.shops.find(s=>s.id==S.shopId);if(!sh||sh._local)return;if(!navigator.geolocation){toast('Location is not available on this device');return}toast('Getting your location...');navigator.geolocation.getCurrentPosition(p=>{sh.lat=p.coords.latitude;sh.lng=p.coords.longitude;cloudPatch('shops',sh.uid,{lat:sh.lat,lng:sh.lng});toast('Shop location saved');render()},()=>toast('Could not get location. Please allow location and try again.'),{enableHighAccuracy:true,timeout:15000})},
+  vaxOpen:d=>{const id=+d.a;S.vaxEdit={a:id,n:decodeURIComponent(d.n)};S.chartAnimal=id;S.ctab='chart';render()},
+  vaxClose:()=>{S.vaxEdit=null;render()},
+  vaxClear:d=>{const a=animal(+d.a),v=a&&a.vacc.find(x=>x.n===decodeURIComponent(d.n));if(!v)return;v.last=null;v.next=at(7);S.vaxEdit=null;cloudSaveAnimal(a);toast('Marked as not given');render()},
   delMed:d=>{const sh=S.shops.find(s=>s.id==S.shopId),m=decodeURIComponent(d.m||'');if(!sh||sh._local||!(m in sh.stock))return;delete sh.stock[m];if(S.cloud)cloudPatch('shops',sh.uid,{stock:sh.stock});toast('Medicine removed');render()},
   call:d=>{S.callOpen=S.callOpen==d.id?null:+d.id;render()},
   bookOpen:d=>{S.booking=d.id?+d.id:null;render()},
@@ -892,6 +907,12 @@ const C={
   shop:e=>{S.shopId=+e.value;render()}
 };
 const F={
+  vax:f=>{const a=animal(+f.dataset.a),n=decodeURIComponent(f.dataset.n),v=a&&a.vacc.find(x=>x.n===n);if(!v)return;
+    const [y,m,d]=$('#vx-d').value.split('-').map(Number);if(!y||!m||!d){toast('Please choose a date');return}
+    const last=new Date(y,m-1,d).getTime();if(last>T){toast('The date cannot be in the future');return}if(y<1990){toast('Please check the date');return}
+    v.iv=+$('#vx-iv').value||v.iv;v.last=last;v.next=new Date(y,m-1,d+Math.round(v.iv)).getTime();
+    if($('#vx-al').checked){const when=Math.max(T,v.next-7*D);const al={id:newId(),animalId:a.id,text:a.name+': '+v.n+' is due',ts:when,time:'09:00'};if(S.cloud)al.ownerUid=S.uid;S.alarms.push(al);cloudPut('alarms',al)}
+    S.vaxEdit=null;cloudSaveAnimal(a);toast(v.n+' saved. Next due '+fdE(v.next));render()},
   reply:f=>{const o=S.orders.find(x=>x.id==+f.dataset.order);if(!o)return;
     const items=o.items.map((i,k)=>{const av=f.querySelector(`[data-ra="${k}"]`).value==='yes',pr=Math.max(0,+f.querySelector(`[data-rp="${k}"]`).value||0);return av?{avail:'yes',price:pr}:{avail:'no',price:0}});
     if(items.some(r=>r.avail==='yes'&&!r.price)){toast('Please enter a price for each available medicine');return}
@@ -912,7 +933,7 @@ const F={
 S.userName=S.role==='doctor'?(/^dr\.?\s/i.test(n)?n:'Dr. '+n):n;S.screen='app';S.ctab='consult';S.dtab='appts';toast('Account created (demo)');render()},
   addAnimal:()=>{const sp=$('#f-sp').value,a={id:newId(),name:$('#f-name').value.trim(),species:sp,breed:$('#f-breed').value.trim(),age:$('#f-age').value.trim(),weight:$('#f-wt').value.trim(),allergy:$('#f-al').value.trim()||'None known',
     vacc:TEMPLATES[sp].map(([n,iv])=>({n,last:null,next:at(7),iv})),visits:[]};
-    if(S.cloud)a.ownerUid=S.uid;S.animals.push(a);cloudSaveAnimal(a);S.animalId=a.id;S.adding=false;toast(a.name+' added with the standard '+sp.toLowerCase()+' schedule');render()},
+    if(S.cloud)a.ownerUid=S.uid;S.animals.push(a);cloudSaveAnimal(a);S.animalId=a.id;S.chartAnimal=a.id;S.adding=false;S.ctab='chart';S.vaxHint=a.id;toast(a.name+' added with the standard '+sp.toLowerCase()+' schedule');render()},
   alarm:()=>{const [y,m,d]=$('#al-d').value.split('-').map(Number);
     const al={id:newId(),animalId:+$('#al-a').value,text:$('#al-t').value.trim(),ts:new Date(y,m-1,d).getTime(),time:$('#al-h').value};if(S.cloud)al.ownerUid=S.uid;S.alarms.push(al);cloudPut('alarms',al);
     toast('Alarm saved');render()},
@@ -1088,6 +1109,8 @@ chatSay('bot','Hello! Ask me about vaccines, feeding, common symptoms or how to 
 
 
 Object.assign(BN,{
+'Repeat every':'কত দিন পর পর','3 months':'৩ মাস','4 months':'৪ মাস','6 months':'৬ মাস','1 year':'১ বছর','The next due date is worked out from this gap. The gap changes with the vaccine and your vet, so please confirm it with your doctor.':'এই ব্যবধান ধরে পরের তারিখ ঠিক হয়। ব্যবধান টিকা ও ডাক্তারের উপর নির্ভর করে, তাই ডাক্তারের কাছে নিশ্চিত হয়ে নিন।','Record a past dose':'আগের ডোজ লিখুন','Edit last dose date':'শেষ ডোজের তারিখ বদলান','Date given':'যে তারিখে দেওয়া হয়েছে','Also set an alarm 7 days before the next dose':'পরের ডোজের ৭ দিন আগে একটি অ্যালার্মও সেট করুন','Mark as not given':'দেওয়া হয়নি হিসেবে চিহ্নিত করুন','Already given? Record date':'আগেই দেওয়া হয়েছে? তারিখ লিখুন','Please choose a date':'একটি তারিখ বাছুন','The date cannot be in the future':'তারিখ ভবিষ্যতের হতে পারবে না','Please check the date':'তারিখটি আবার দেখুন','Marked as not given':'দেওয়া হয়নি হিসেবে চিহ্নিত','If your animal already had some vaccines, tap Record a past dose under each vaccine and enter the date. The next due date and the alarm will then be set from that date.':'আপনার প্রাণীর আগে কোনো টিকা দেওয়া হয়ে থাকলে, প্রতিটি টিকার নিচে “আগের ডোজ লিখুন” চেপে তারিখ দিন। তখন পরের তারিখ ও অ্যালার্ম সেই তারিখ থেকে ঠিক হবে।',
+'Campaigns and notices':'ক্যাম্পেইন ও বিজ্ঞপ্তি','Share on WhatsApp':'হোয়াটসঅ্যাপে শেয়ার করুন','Sample: FMD vaccination camp':'নমুনা: FMD টিকাকরণ ক্যাম্প','This is a sample notice. Real notices come from the Animal Resource Development Department or the Lifeline VET team.':'এটি একটি নমুনা বিজ্ঞপ্তি। আসল বিজ্ঞপ্তি প্রাণিসম্পদ উন্নয়ন দপ্তর বা Lifeline VET টিম থেকে আসে।','Sample village':'নমুনা গ্রাম','Sample':'নমুনা',
 'Select':'বাছুন','Lowest price':'সবচেয়ে কম দাম','Select one or more shops and send your prescription to all of them at once. Then compare their replies.':'এক বা একাধিক দোকান বেছে একসাথে প্রেসক্রিপশন পাঠান। তারপর তাদের উত্তর তুলনা করুন।',
 'Available':'পাওয়া যাবে','Not available':'নেই','Shop replied':'দোকান উত্তর দিয়েছে','Not available here':'এখানে পাওয়া যাবে না','Replied, waiting for pickup':'উত্তর দেওয়া হয়েছে, নেওয়ার অপেক্ষায়','Tell the owner what you have and the price.':'কোন ওষুধ আছে আর দাম কত, মালিককে জানান।','Availability':'আছে কি না','Price per unit (Rs)':'প্রতি একক দাম (টাকা)','Note to the owner (optional)':'মালিকের জন্য নোট (ঐচ্ছিক)','e.g. Open till 7 pm':'যেমন: সন্ধ্যা ৭টা পর্যন্ত খোলা','Send reply':'উত্তর পাঠান','Please enter a price for each available medicine':'যে ওষুধ আছে তার প্রতিটির দাম লিখুন','Reply sent to the owner':'মালিককে উত্তর পাঠানো হয়েছে',
 'The animal owner will choose a medicine shop near them and send this prescription.':'প্রাণীর মালিক নিজের কাছের একটি ওষুধের দোকান বেছে এই প্রেসক্রিপশন পাঠাবেন।','Visit saved. The owner can now send the prescription to a shop.':'ভিজিট সংরক্ষিত হয়েছে। মালিক এখন প্রেসক্রিপশন দোকানে পাঠাতে পারবেন।','Where to buy medicines':'ওষুধ কোথায় পাবেন','Send to another shop':'অন্য দোকানে পাঠান','Waiting for the shop':'দোকানের উত্তরের অপেক্ষায়','Ready for pickup':'নেওয়ার জন্য তৈরি','Delivered':'দেওয়া হয়েছে','Shops are shown without distance.':'দূরত্ব ছাড়াই দোকান দেখানো হচ্ছে।','Location not allowed. Shops are shown without distance.':'লোকেশনের অনুমতি দেওয়া হয়নি। দূরত্ব ছাড়াই দোকান দেখানো হচ্ছে।','Allow your location once to see the shop nearest to you. It is used only on your phone and is not saved.':'আপনার কাছের দোকান দেখতে একবার লোকেশনের অনুমতি দিন। এটি শুধু আপনার ফোনে ব্যবহার হয়, সংরক্ষণ হয় না।','Find nearest shop':'কাছের দোকান খুঁজুন','Nearest shop to you':'আপনার সবচেয়ে কাছের দোকান','Send prescription here':'এখানে প্রেসক্রিপশন পাঠান','Sent':'পাঠানো হয়েছে','No medicine shops have joined yet.':'এখনও কোনো ওষুধের দোকান যোগ দেয়নি।','Phone number shown to clients':'ক্লায়েন্টদের দেখানো ফোন নম্বর','Shop address':'দোকানের ঠিকানা','Village or town, landmark':'গ্রাম বা শহর, কাছের চিহ্ন','Shop location is saved. Clients can see how far you are.':'দোকানের লোকেশন সংরক্ষিত। ক্লায়েন্টরা আপনার দূরত্ব দেখতে পারবেন।','Shop location is not set. Clients cannot see your distance yet.':'দোকানের লোকেশন দেওয়া হয়নি। ক্লায়েন্টরা এখনও আপনার দূরত্ব দেখতে পাচ্ছেন না।','Save details':'বিবরণ সংরক্ষণ করুন','Update shop location':'দোকানের লোকেশন আপডেট করুন','Set shop location':'দোকানের লোকেশন দিন','Stand at your shop and tap the location button. Your shop location will be visible to clients.':'দোকানে দাঁড়িয়ে লোকেশন বোতামটি চাপুন। আপনার দোকানের লোকেশন ক্লায়েন্টদের দেখা যাবে।','Shop details saved':'দোকানের বিবরণ সংরক্ষিত','Shop location saved':'দোকানের লোকেশন সংরক্ষিত','No orders yet. Prescriptions sent by animal owners appear here.':'এখনও কোনো অর্ডার নেই। প্রাণীর মালিকদের পাঠানো প্রেসক্রিপশন এখানে আসবে।',
